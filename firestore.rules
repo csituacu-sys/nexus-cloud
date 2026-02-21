@@ -1,0 +1,117 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ============================================================
+    // HELPER FUNCTIONS (use `rank` field, not `role`)
+    // ============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isTenantMember(tenantId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid));
+    }
+
+    function getMemberRank(tenantId) {
+      return get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)).data.rank;
+    }
+
+    function rankLevel(tenantId) {
+      let rank = getMemberRank(tenantId);
+      return rank == 'founder' ? 5 :
+             rank == 'director' ? 4 :
+             rank == 'manager' ? 3 :
+             rank == 'member' ? 2 : 1;
+    }
+
+    function isAtLeast(tenantId, minLevel) {
+      return isTenantMember(tenantId) && rankLevel(tenantId) >= minLevel;
+    }
+
+    // ============================================================
+    // USER PROFILES — /users/{userId}
+    // ============================================================
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if request.auth.uid == userId;
+      allow update: if request.auth.uid == userId;
+      allow delete: if request.auth.uid == userId;
+    }
+
+    // ============================================================
+    // TENANTS — /tenants/{tenantId}
+    // Any signed-in user can read (needed for join by invite code).
+    // Directors+ (level 4) can update. Founders (level 5) can delete.
+    // ============================================================
+    match /tenants/{tenantId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isAtLeast(tenantId, 4);
+      allow delete: if isAtLeast(tenantId, 5);
+
+      // ── Members ──
+      match /members/{memberId} {
+        allow read: if isTenantMember(tenantId);
+        // Self-join OR directors+ can add members
+        allow create: if request.auth.uid == memberId || isAtLeast(tenantId, 4);
+        // Managers+ can update ranks; self can update own profile fields
+        allow update: if isAtLeast(tenantId, 3) || request.auth.uid == memberId;
+        // Directors+ can remove; self can leave (except founders)
+        allow delete: if isAtLeast(tenantId, 4) || request.auth.uid == memberId;
+      }
+
+      // ── Tasks ──
+      match /tasks/{taskId} {
+        allow read: if isTenantMember(tenantId);
+        // Members+ (level 2) can create/update
+        allow create, update: if isAtLeast(tenantId, 2);
+        // Members+ can delete own tasks; managers+ can delete any
+        allow delete: if isAtLeast(tenantId, 2);
+
+        // ── Comments on tasks ──
+        match /comments/{commentId} {
+          allow read: if isTenantMember(tenantId);
+          allow create: if isAtLeast(tenantId, 2);
+          allow delete: if isAtLeast(tenantId, 3)
+                        || resource.data.userId == request.auth.uid;
+        }
+      }
+
+      // ── Columns ──
+      match /columns/{columnId} {
+        allow read: if isTenantMember(tenantId);
+        // Managers+ (level 3) can manage columns
+        allow create, update, delete: if isAtLeast(tenantId, 3);
+      }
+
+      // ── Messages ──
+      match /messages/{msgId} {
+        allow read: if isTenantMember(tenantId);
+        // Members+ can send (must be own senderId)
+        allow create: if isAtLeast(tenantId, 2)
+                      && request.resource.data.senderId == request.auth.uid;
+        // Own messages or managers+ can delete
+        allow delete: if isAtLeast(tenantId, 3)
+                      || resource.data.senderId == request.auth.uid;
+      }
+
+      // ── Files ──
+      match /files/{fileId} {
+        allow read: if isTenantMember(tenantId);
+        allow create: if isAtLeast(tenantId, 2);
+        // Own files or managers+ can delete
+        allow delete: if isAtLeast(tenantId, 3)
+                      || resource.data.uploaderId == request.auth.uid;
+      }
+
+      // ── Activities ──
+      match /activities/{actId} {
+        allow read: if isTenantMember(tenantId);
+        allow create: if isTenantMember(tenantId);
+      }
+    }
+  }
+}

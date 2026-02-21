@@ -1,0 +1,275 @@
+@import "tailwindcss";
+
+/* Enable class-based dark mode for Tailwind v4 */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ===== DESIGN SYSTEM — WL Nexus ===== */
+
+/* Custom theme overrides for true-black dark mode */
+@theme {
+  --color-surface: #ffffff;
+  --color-surface-hover: #f9fafb;
+  --color-surface-dark: #0a0a0a;
+  --color-surface-dark-hover: #111111;
+  --color-bg-light: #f5f5f7;
+  --color-bg-dark: #000000;
+  --color-border-light: #e5e7eb;
+  --color-border-dark: #1a1a1a;
+  --color-accent: #2563eb;
+  --color-accent-hover: #1d4ed8;
+  --color-accent-soft: rgba(37, 99, 235, 0.1);
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.08), 0 2px 4px rgba(0, 0, 0, 0.04);
+}
+
+/* ===== BASE ===== */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ===== TRUE-BLACK DARK MODE OVERRIDES ===== */
+.dark {
+  --tw-bg-opacity: 1;
+}
+
+/* Override Tailwind's default gray-950 to pure black */
+.dark .bg-gray-950,
+.dark .dark\:bg-gray-950 {
+  background-color: #000000 !important;
+}
+
+.dark .bg-gray-900,
+.dark .dark\:bg-gray-900 {
+  background-color: #0a0a0a !important;
+}
+
+.dark .bg-gray-800,
+.dark .dark\:bg-gray-800 {
+  background-color: #111111 !important;
+}
+
+.dark .border-gray-800,
+.dark .dark\:border-gray-800 {
+  border-color: #1a1a1a !important;
+}
+
+.dark .border-gray-700,
+.dark .dark\:border-gray-700 {
+  border-color: #1f1f1f !important;
+}
+
+/* ===== CARD SYSTEM ===== */
+.card {
+  background: var(--color-surface);
+  border-radius: 16px;
+  box-shadow: var(--shadow-card);
+  border: 1px solid var(--color-border-light);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.card:hover {
+  box-shadow: var(--shadow-card-hover);
+}
+
+.dark .card {
+  background: var(--color-surface-dark);
+  border-color: var(--color-border-dark);
+  box-shadow: none;
+}
+
+.dark .card:hover {
+  border-color: #252525;
+}
+
+/* ===== SCROLLBAR (standard — Firefox & modern browsers) ===== */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(156, 163, 175, 0.3) transparent;
+}
+
+.dark * {
+  scrollbar-color: rgba(75, 85, 99, 0.4) transparent;
+}
+
+/* ===== SCROLLBAR (webkit — Chrome, Edge, Safari) ===== */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(156, 163, 175, 0.3);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(107, 114, 128, 0.5);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(75, 85, 99, 0.4);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(107, 114, 128, 0.5);
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* ===== ANIMATIONS ===== */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pulse-soft {
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes scaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.25s ease-out;
+}
+
+.animate-slide-in {
+  animation: slideIn 0.25s ease-out;
+}
+
+.animate-pulse-soft {
+  animation: pulse-soft 1.5s ease-in-out infinite;
+}
+
+.animate-scale-in {
+  animation: scaleIn 0.2s ease-out;
+}
+
+/* Slide up (mobile bottom drawer) */
+@keyframes slideUp {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-up {
+  animation: slideUp 0.25s ease-out;
+}
+
+/* Safe area for iPhone/notch devices */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* ===== MODAL ===== */
+.modal-overlay {
+  background-color: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(8px);
+}
+
+.dark .modal-overlay {
+  background-color: rgba(0, 0, 0, 0.7);
+}
+
+/* ===== DRAG & DROP ===== */
+.drop-zone-active {
+  outline: 2px dashed #3b82f6;
+  outline-offset: -2px;
+  background-color: rgba(59, 130, 246, 0.05);
+}
+
+.dark .drop-zone-active {
+  background-color: rgba(59, 130, 246, 0.08);
+}
+
+/* ===== SIDEBAR TOOLTIP ===== */
+.sidebar-tooltip {
+  position: absolute;
+  left: 100%;
+  margin-left: 8px;
+  padding: 4px 10px;
+  background: #18181b;
+  color: #fafafa;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  z-index: 50;
+}
+
+.sidebar-item:hover .sidebar-tooltip {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.dark .sidebar-tooltip {
+  background: #fafafa;
+  color: #18181b;
+}
