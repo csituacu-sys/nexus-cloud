@@ -1,26 +1,35 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Trash2, Plus, X, Send, CheckSquare, Square, MessageCircle, Tag, Calendar, Clock, Timer } from 'lucide-react';
+import { Trash2, Plus, X, Send, CheckSquare, Square, MessageCircle, Tag, Calendar, Clock, Timer, Paperclip, UploadCloud, Download, Users } from 'lucide-react';
 import Modal from '../ui/Modal';
 import { useAuth } from '../../contexts/AuthContext';
 import { useTenant } from '../../contexts/TenantContext';
-import { PRIORITIES, LABEL_PRESETS } from '../../lib/constants';
+import { PRIORITIES, LABEL_PRESETS, formatBytes } from '../../lib/constants';
+import { uploadFile, deleteStorageFile } from '../../lib/storage';
 import TaskTimer from './TaskTimer';
 
 export default function TaskModal({ isOpen, onClose, task, users, columns, onSave, onDelete, userRole, defaultColumnId }) {
     const { user } = useAuth();
-    const { subscribeComments, addComment } = useTenant();
+    const { subscribeComments, addComment, activeTenantId, addToast } = useTenant();
 
     const [formData, setFormData] = useState({
-        title: '', description: '', priority: 'medium', assignee: '', status: '',
-        labels: [], dueDate: '', subtasks: [], estimated: 0, spent: 0,
+        title: '', description: '', priority: 'medium', assignees: [], status: '',
+        labels: [], dueDate: '', subtasks: [], estimated: 0, spent: 0, attachments: [],
     });
     const [activeTab, setActiveTab] = useState('details');
     const [comments, setComments] = useState([]);
     const [commentText, setCommentText] = useState('');
     const [newSubtask, setNewSubtask] = useState('');
+    const [showAssigneeDropdown, setShowAssigneeDropdown] = useState(false);
+    const [uploading, setUploading] = useState(false);
+    const assigneeRef = useRef(null);
     const commentsEndRef = useRef(null);
+    const fileInputRef = useRef(null);
 
     const isViewer = userRole === 'viewer';
+
+    // Current column
+    const currentColumn = columns.find((c) => c.id === formData.status);
+    const showAttachments = currentColumn?.allowAttachments || (formData.attachments || []).length > 0;
 
     // Initialize form
     useEffect(() => {
@@ -30,26 +39,29 @@ export default function TaskModal({ isOpen, onClose, task, users, columns, onSav
                     title: task.title || '',
                     description: task.description || '',
                     priority: task.priority || 'medium',
-                    assignee: task.assignee || '',
+                    assignees: task.assignees || (task.assignee ? [task.assignee] : []),
                     status: task.status || '',
                     labels: task.labels || [],
                     dueDate: task.dueDate || '',
                     subtasks: task.subtasks || [],
                     estimated: task.estimated || 0,
                     spent: task.spent || 0,
+                    attachments: task.attachments || [],
                 });
             } else {
                 setFormData({
                     title: '', description: '', priority: 'medium',
-                    assignee: users[0]?.id || '',
+                    assignees: [],
                     status: defaultColumnId || columns[0]?.id || '',
                     labels: [], dueDate: '', subtasks: [], estimated: 0, spent: 0,
+                    attachments: [],
                 });
             }
             setActiveTab('details');
             setComments([]);
             setCommentText('');
             setNewSubtask('');
+            setShowAssigneeDropdown(false);
         }
     }, [isOpen, task, users, columns, defaultColumnId]);
 
@@ -65,7 +77,46 @@ export default function TaskModal({ isOpen, onClose, task, users, columns, onSav
         commentsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }, [comments]);
 
+    // Close assignee dropdown on outside click
+    useEffect(() => {
+        const handler = (e) => {
+            if (assigneeRef.current && !assigneeRef.current.contains(e.target)) {
+                setShowAssigneeDropdown(false);
+            }
+        };
+        document.addEventListener('mousedown', handler);
+        return () => document.removeEventListener('mousedown', handler);
+    }, []);
+
     const set = (field) => (e) => setFormData((prev) => ({ ...prev, [field]: e.target.value }));
+
+    // --- Multi-assignee ---
+    const isAllAssigned = formData.assignees.includes('__all__');
+
+    const toggleAssignee = (userId) => {
+        if (isViewer) return;
+        setFormData((prev) => {
+            if (userId === '__all__') {
+                return { ...prev, assignees: prev.assignees.includes('__all__') ? [] : ['__all__'] };
+            }
+            // Remove __all__ if picking individual
+            let next = prev.assignees.filter((id) => id !== '__all__');
+            if (next.includes(userId)) {
+                next = next.filter((id) => id !== userId);
+            } else {
+                next = [...next, userId];
+            }
+            return { ...prev, assignees: next };
+        });
+    };
+
+    const assigneeLabel = isAllAssigned
+        ? 'Todos'
+        : formData.assignees.length === 0
+            ? 'Ninguém'
+            : formData.assignees.length === 1
+                ? users.find((u) => u.id === formData.assignees[0])?.name || '1 pessoa'
+                : `${formData.assignees.length} pessoas`;
 
     // --- Label toggle ---
     const toggleLabel = (labelId) => {
@@ -101,6 +152,51 @@ export default function TaskModal({ isOpen, onClose, task, users, columns, onSav
         }));
     };
 
+    // --- Attachments ---
+    const handleAttachmentUpload = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (file.size > 100 * 1024 * 1024) {
+            addToast('Arquivo muito grande (máx 100MB)', 'error');
+            return;
+        }
+        setUploading(true);
+        try {
+            const fileId = `${Date.now()}-${Math.random().toString(36).substring(7)}`;
+            const path = `tasks/${task?.id || 'new'}/attachments/${fileId}`;
+            const { url, fullPath } = await uploadFile(activeTenantId, path, file);
+            setFormData((prev) => ({
+                ...prev,
+                attachments: [...(prev.attachments || []), {
+                    id: fileId, name: file.name, size: file.size, type: file.type,
+                    url, storagePath: fullPath, uploadedAt: new Date().toISOString(),
+                    uploaderId: user.id, uploaderName: user.name,
+                }],
+            }));
+            addToast('Anexo adicionado!', 'success');
+        } catch (err) {
+            console.error('Attachment upload error:', err);
+            addToast(`Erro ao anexar: ${err.code || err.message}`, 'error');
+        } finally {
+            setUploading(false);
+            e.target.value = '';
+        }
+    };
+
+    const removeAttachment = async (att) => {
+        if (!confirm(`Remover "${att.name}"?`)) return;
+        try {
+            if (att.storagePath) await deleteStorageFile(att.storagePath);
+        } catch (err) {
+            console.warn('Could not delete from storage:', err);
+        }
+        setFormData((prev) => ({
+            ...prev,
+            attachments: (prev.attachments || []).filter((a) => a.id !== att.id),
+        }));
+        addToast('Anexo removido', 'success');
+    };
+
     // --- Comments ---
     const handleAddComment = useCallback(async () => {
         if (!commentText.trim() || !task?.id) return;
@@ -116,6 +212,7 @@ export default function TaskModal({ isOpen, onClose, task, users, columns, onSav
     const tabs = [
         { id: 'details', label: 'Detalhes', icon: Tag },
         { id: 'subtasks', label: 'Subtasks', icon: CheckSquare, count: formData.subtasks.length },
+        ...(showAttachments ? [{ id: 'attachments', label: 'Anexos', icon: Paperclip, count: (formData.attachments || []).length }] : []),
         ...(task?.id ? [{ id: 'timer', label: 'Timer', icon: Timer }] : []),
         ...(task?.id ? [{ id: 'comments', label: 'Comentários', icon: MessageCircle, count: comments.length }] : []),
     ];
@@ -153,16 +250,16 @@ export default function TaskModal({ isOpen, onClose, task, users, columns, onSav
     return (
         <Modal isOpen={isOpen} onClose={onClose} title={task ? 'Editar Tarefa' : 'Nova Tarefa'} footer={footer} wide>
             {/* Tabs */}
-            <div className="flex gap-1 mb-5 bg-gray-100 dark:bg-gray-800 p-1 rounded-lg">
+            <div className="flex gap-1 mb-5 bg-gray-100 dark:bg-gray-800 p-1 rounded-lg overflow-x-auto">
                 {tabs.map((t) => {
                     const Icon = t.icon;
                     return (
                         <button
                             key={t.id}
                             onClick={() => setActiveTab(t.id)}
-                            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md transition flex-1 justify-center ${activeTab === t.id
-                                    ? 'bg-white dark:bg-gray-700 shadow-sm text-blue-600 dark:text-blue-400'
-                                    : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
+                            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md transition flex-1 justify-center whitespace-nowrap ${activeTab === t.id
+                                ? 'bg-white dark:bg-gray-700 shadow-sm text-blue-600 dark:text-blue-400'
+                                : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'
                                 }`}
                         >
                             <Icon size={14} />
@@ -208,20 +305,49 @@ export default function TaskModal({ isOpen, onClose, task, users, columns, onSav
                                 ))}
                             </select>
                         </div>
-                        <div>
+
+                        {/* Multi-assignee dropdown */}
+                        <div ref={assigneeRef} className="relative">
                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Responsável</label>
-                            <select
-                                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm text-gray-900 dark:text-white dark:bg-gray-800 focus:ring-2 focus:ring-blue-500 outline-none"
-                                value={formData.assignee}
-                                onChange={set('assignee')}
+                            <button
+                                type="button"
+                                onClick={() => !isViewer && setShowAssigneeDropdown((v) => !v)}
                                 disabled={isViewer}
+                                className="w-full border border-gray-300 dark:border-gray-600 rounded-lg p-2.5 text-sm text-left text-gray-900 dark:text-white dark:bg-gray-800 focus:ring-2 focus:ring-blue-500 outline-none flex items-center justify-between"
                             >
-                                <option value="">Ninguém</option>
-                                {users.map((u) => (
-                                    <option key={u.id} value={u.id}>{u.name}</option>
-                                ))}
-                            </select>
+                                <span className="truncate flex items-center gap-1.5">
+                                    <Users size={14} className="text-gray-400 flex-shrink-0" />
+                                    {assigneeLabel}
+                                </span>
+                                <svg className={`w-4 h-4 text-gray-400 transition ${showAssigneeDropdown ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                            </button>
+
+                            {showAssigneeDropdown && (
+                                <div className="absolute z-50 top-full mt-1 left-0 right-0 bg-white dark:bg-[#111111] border border-gray-200 dark:border-gray-700 rounded-xl shadow-xl max-h-52 overflow-y-auto animate-fade-in">
+                                    {/* Todos */}
+                                    <label className="flex items-center gap-2 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer transition border-b border-gray-100 dark:border-gray-800">
+                                        <input type="checkbox" checked={isAllAssigned} onChange={() => toggleAssignee('__all__')} className="rounded text-blue-600 focus:ring-blue-500" />
+                                        <span className="text-sm font-medium text-blue-600">Todos</span>
+                                    </label>
+                                    {users.map((u) => (
+                                        <label key={u.id} className="flex items-center gap-2 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer transition">
+                                            <input
+                                                type="checkbox"
+                                                checked={isAllAssigned || formData.assignees.includes(u.id)}
+                                                disabled={isAllAssigned}
+                                                onChange={() => toggleAssignee(u.id)}
+                                                className="rounded text-blue-600 focus:ring-blue-500"
+                                            />
+                                            <div className="w-5 h-5 rounded-full bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0">
+                                                {u.avatar || u.name?.charAt(0)}
+                                            </div>
+                                            <span className="text-sm text-gray-700 dark:text-gray-200 truncate">{u.name}</span>
+                                        </label>
+                                    ))}
+                                </div>
+                            )}
                         </div>
+
                         <div>
                             <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Coluna</label>
                             <select
@@ -294,8 +420,8 @@ export default function TaskModal({ isOpen, onClose, task, users, columns, onSav
                                         onClick={() => !isViewer && toggleLabel(l.id)}
                                         disabled={isViewer}
                                         className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${active
-                                                ? 'text-white shadow-md scale-105'
-                                                : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:scale-105'
+                                            ? 'text-white shadow-md scale-105'
+                                            : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:scale-105'
                                             }`}
                                         style={active ? { backgroundColor: l.color } : {}}
                                     >
@@ -426,6 +552,59 @@ export default function TaskModal({ isOpen, onClose, task, users, columns, onSav
                             <span className="text-xs font-bold text-gray-500">
                                 {formData.subtasks.filter((s) => s.done).length}/{formData.subtasks.length}
                             </span>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* ====== TAB: Attachments ====== */}
+            {activeTab === 'attachments' && (
+                <div className="space-y-3">
+                    {!isViewer && (
+                        <div>
+                            <input type="file" className="hidden" ref={fileInputRef} onChange={handleAttachmentUpload} />
+                            <button
+                                onClick={() => fileInputRef.current?.click()}
+                                disabled={uploading}
+                                className="w-full flex items-center justify-center gap-2 py-3 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-xl text-sm font-medium text-gray-500 hover:text-blue-600 hover:border-blue-400 transition disabled:opacity-50"
+                            >
+                                <UploadCloud size={18} />
+                                {uploading ? 'Enviando...' : 'Anexar arquivo (máx 100MB)'}
+                            </button>
+                        </div>
+                    )}
+
+                    {(formData.attachments || []).length === 0 ? (
+                        <p className="text-sm text-gray-400 text-center py-6">Nenhum anexo.</p>
+                    ) : (
+                        <div className="space-y-2 max-h-64 overflow-y-auto">
+                            {(formData.attachments || []).map((att) => (
+                                <div key={att.id} className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-xl group">
+                                    <Paperclip size={16} className="text-blue-500 flex-shrink-0" />
+                                    <div className="flex-1 min-w-0">
+                                        <p className="text-sm font-medium text-gray-800 dark:text-white truncate">{att.name}</p>
+                                        <p className="text-[10px] text-gray-400">{formatBytes(att.size)} · {att.uploaderName}</p>
+                                    </div>
+                                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition">
+                                        <a
+                                            href={att.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition"
+                                        >
+                                            <Download size={14} />
+                                        </a>
+                                        {!isViewer && (
+                                            <button
+                                                onClick={() => removeAttachment(att)}
+                                                className="p-1.5 hover:bg-red-100 dark:hover:bg-red-900/30 text-red-500 rounded-lg transition"
+                                            >
+                                                <Trash2 size={14} />
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
                         </div>
                     )}
                 </div>

@@ -108,13 +108,28 @@ export default function App() {
         await tenantCtx.updateItem('tasks', taskId, { status: newStatus });
     }, [tenantCtx, can]);
 
-    const addColumn = useCallback(async () => {
+    const addColumn = useCallback(async (afterColumnId = null) => {
         if (!can('column_create')) {
             tenantCtx.addToast('Sem permissão', 'error');
             return;
         }
         const nextColor = COLUMN_COLORS[tenantCtx.columns.length % COLUMN_COLORS.length];
-        await tenantCtx.addItem('columns', { title: 'Nova Coluna', color: nextColor, wipLimit: 0, order: tenantCtx.columns.length * 1000 });
+        let newOrder;
+        if (afterColumnId) {
+            const sorted = [...tenantCtx.columns].sort((a, b) => (a.order || 0) - (b.order || 0));
+            const idx = sorted.findIndex((c) => c.id === afterColumnId);
+            if (idx >= 0 && idx < sorted.length - 1) {
+                newOrder = ((sorted[idx].order || 0) + (sorted[idx + 1].order || 0)) / 2;
+            } else {
+                newOrder = (sorted[sorted.length - 1]?.order || 0) + 1000;
+            }
+        } else {
+            newOrder = tenantCtx.columns.length * 1000;
+        }
+        await tenantCtx.addItem('columns', {
+            title: 'Nova Coluna', color: nextColor, wipLimit: 0, order: newOrder,
+            assignees: [], allowAttachments: false,
+        });
         tenantCtx.logActivity('criou uma coluna');
     }, [tenantCtx, can]);
 
@@ -144,7 +159,7 @@ export default function App() {
         }
     }, [tenantCtx, can]);
 
-    const kanbanActions = { openTaskModal, moveTask, addColumn, updateColumn, deleteColumn };
+    const kanbanActions = { openTaskModal, moveTask, addColumn, updateColumn, deleteColumn, currentUserId: user?.id };
 
     // Derive isAdmin for components that still use a simple boolean
     const isAdmin = myRank === 'founder' || myRank === 'director';

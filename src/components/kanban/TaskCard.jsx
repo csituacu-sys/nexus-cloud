@@ -1,13 +1,19 @@
-import { Calendar, CheckSquare, Clock, GripVertical } from 'lucide-react';
+import { Calendar, CheckSquare, Clock, Paperclip } from 'lucide-react';
 import { PRIORITIES, LABEL_PRESETS, isOverdue, formatDate } from '../../lib/constants';
 
 export default function TaskCard({ task, users, onClick, onDragStart, onDragEnd }) {
-    const assignee = users.find((u) => u.id === task.assignee);
+    // Backward compat: support both assignee (string) and assignees (array)
+    const assigneeIds = task.assignees || (task.assignee ? [task.assignee] : []);
+    const isAll = assigneeIds.includes('__all__');
+    const assigneeUsers = isAll ? users : assigneeIds.map((id) => users.find((u) => u.id === id)).filter(Boolean);
+    const maxShow = 3;
+
     const priority = PRIORITIES[task.priority] || PRIORITIES.medium;
     const labels = (task.labels || []).map((lid) => LABEL_PRESETS.find((l) => l.id === lid)).filter(Boolean);
     const subtasks = task.subtasks || [];
     const doneCount = subtasks.filter((s) => s.done).length;
     const overdue = isOverdue(task.dueDate);
+    const attachmentCount = (task.attachments || []).length;
 
     return (
         <div
@@ -64,8 +70,8 @@ export default function TaskCard({ task, users, onClick, onDragStart, onDragEnd 
                     {task.dueDate && (
                         <span
                             className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded ${overdue
-                                    ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-                                    : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
+                                ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
+                                : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'
                                 }`}
                         >
                             <Calendar size={10} />
@@ -88,15 +94,41 @@ export default function TaskCard({ task, users, onClick, onDragStart, onDragEnd 
                             {task.spent || 0}{task.estimated ? `/${task.estimated}h` : 'h'}
                         </span>
                     ) : null}
+
+                    {/* Attachments */}
+                    {attachmentCount > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-gray-500 dark:text-gray-400">
+                            <Paperclip size={10} />
+                            {attachmentCount}
+                        </span>
+                    )}
                 </div>
 
-                {/* Assignee avatar */}
-                {assignee && (
-                    <div
-                        className="w-6 h-6 rounded-full bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0 shadow-sm"
-                        title={assignee.name}
-                    >
-                        {assignee.avatar || assignee.name?.charAt(0)}
+                {/* Assignee avatars (stacked) */}
+                {assigneeUsers.length > 0 && (
+                    <div className="flex -space-x-1.5 flex-shrink-0">
+                        {assigneeUsers.slice(0, maxShow).map((u, i) => (
+                            <div
+                                key={u.id}
+                                className="w-6 h-6 rounded-full bg-gradient-to-br from-blue-400 to-indigo-500 flex items-center justify-center text-white text-[10px] font-bold shadow-sm ring-2 ring-white dark:ring-gray-800"
+                                title={u.name}
+                                style={{ zIndex: maxShow - i }}
+                            >
+                                {u.photoURL ? (
+                                    <img src={u.photoURL} alt="" className="w-full h-full rounded-full object-cover" />
+                                ) : (
+                                    u.avatar || u.name?.charAt(0)
+                                )}
+                            </div>
+                        ))}
+                        {assigneeUsers.length > maxShow && (
+                            <div
+                                className="w-6 h-6 rounded-full bg-gray-200 dark:bg-gray-600 flex items-center justify-center text-[10px] font-bold text-gray-600 dark:text-gray-300 shadow-sm ring-2 ring-white dark:ring-gray-800"
+                                title={`+${assigneeUsers.length - maxShow} mais`}
+                            >
+                                +{assigneeUsers.length - maxShow}
+                            </div>
+                        )}
                     </div>
                 )}
             </div>
